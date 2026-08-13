@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<title>No rompas la cadena</title>
+<meta name="theme-color" content="#0a0a0a">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="No Break">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    background: #0a0a0a;
+    color: #f5f5f5;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    min-height: 100vh;
+    padding: env(safe-area-inset-top, 24px) 16px calc(env(safe-area-inset-bottom, 24px) + 16px);
+    display: flex;
+    justify-content: center;
+  }
+  .wrap { width: 100%; max-width: 400px; padding-top: 12px; }
+  .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  .sub { font-size: 12px; color: #737373; margin-top: 4px; }
+  .streak {
+    display: flex; align-items: center; gap: 6px;
+    background: rgba(249,115,22,0.1); border: 1px solid rgba(249,115,22,0.3);
+    border-radius: 999px; padding: 6px 12px; font-size: 14px; font-weight: 600; color: #fdba74;
+  }
+  .nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  .nav button {
+    background: none; border: none; color: #f5f5f5; padding: 8px; border-radius: 8px; cursor: pointer;
+  }
+  .nav button:active { background: #262626; }
+  .nav span { font-size: 14px; font-weight: 500; }
+  .dow { display: grid; grid-template-columns: repeat(7,1fr); gap: 6px; margin-bottom: 6px; }
+  .dow div { text-align: center; font-size: 11px; color: #525252; font-weight: 500; padding: 4px 0; }
+  .grid { display: grid; grid-template-columns: repeat(7,1fr); gap: 6px; }
+  .day {
+    aspect-ratio: 1; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+    font-size: 14px; background: #171717; color: #d4d4d4; border: none; cursor: pointer; position: relative;
+  }
+  .day.future { color: #404040; background: rgba(23,23,23,0.4); cursor: not-allowed; }
+  .day.marked { background: #f97316; color: #0a0a0a; font-weight: 700; }
+  .day.today:not(.marked) { box-shadow: inset 0 0 0 1.5px rgba(251,146,60,0.6); }
+  .footer {
+    display: flex; justify-content: space-between; font-size: 12px; color: #737373;
+    border-top: 1px solid #262626; margin-top: 24px; padding-top: 16px;
+  }
+  .footer b { color: #d4d4d4; font-weight: 600; }
+  .install-hint {
+    display: none; margin-top: 20px; font-size: 12px; color: #737373;
+    background: #171717; border-radius: 10px; padding: 12px 14px; line-height: 1.5;
+  }
+  .install-hint.show { display: block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div>
+      <h1>No rompas la cadena</h1>
+      <div class="sub">Marca el día, mantén el ritmo.</div>
+    </div>
+    <div class="streak">🔥 <span id="currentStreak">0</span></div>
+  </div>
+
+  <div class="nav">
+    <button id="prevBtn">‹</button>
+    <span id="monthLabel"></span>
+    <button id="nextBtn">›</button>
+  </div>
+
+  <div class="dow">
+    <div>L</div><div>M</div><div>X</div><div>J</div><div>V</div><div>S</div><div>D</div>
+  </div>
+  <div class="grid" id="grid"></div>
+
+  <div class="footer">
+    <span>Racha actual: <b id="curLabel">0 días</b></span>
+    <span>Récord: <b id="maxLabel">0 días</b></span>
+  </div>
+
+  <div class="install-hint" id="installHint"></div>
+</div>
+
+<script>
+const MONTHS = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+const STORAGE_KEY = 'chain-marks';
+const today = new Date(); today.setHours(0,0,0,0);
+let viewYear = today.getFullYear();
+let viewMonth = today.getMonth();
+let marked = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+
+function toKey(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function daysInMonth(y,m){ return new Date(y,m+1,0).getDate(); }
+function firstWeekdayMonday(y,m){ const day = new Date(y,m,1).getDay(); return (day+6)%7; }
+
+function computeStreaks(){
+  const keys = Object.keys(marked).sort();
+  let longest = 0, run = 0, prev = null;
+  for(const k of keys){
+    const d = new Date(k+'T00:00:00');
+    run = prev && (d-prev)/86400000===1 ? run+1 : 1;
+    longest = Math.max(longest, run);
+    prev = d;
+  }
+  let current = 0;
+  let cursor = new Date(today);
+  if(!marked[toKey(cursor)]) cursor.setDate(cursor.getDate()-1);
+  while(marked[toKey(cursor)]){ current++; cursor.setDate(cursor.getDate()-1); }
+  return { current, longest };
+}
+
+function render(){
+  document.getElementById('monthLabel').textContent = `${MONTHS[viewMonth]} ${viewYear}`;
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  const total = daysInMonth(viewYear, viewMonth);
+  const offset = firstWeekdayMonday(viewYear, viewMonth);
+  for(let i=0;i<offset;i++){ grid.appendChild(document.createElement('div')); }
+  for(let d=1; d<=total; d++){
+    const dateObj = new Date(viewYear, viewMonth, d);
+    const key = toKey(dateObj);
+    const btn = document.createElement('button');
+    btn.className = 'day';
+    const isFuture = dateObj > today;
+    const isMarked = !!marked[key];
+    const isToday = key === toKey(today);
+    if(isFuture) btn.classList.add('future');
+    if(isMarked) btn.classList.add('marked');
+    if(isToday) btn.classList.add('today');
+    btn.textContent = isMarked ? '✕' : d;
+    btn.disabled = isFuture;
+    btn.onclick = () => {
+      if(marked[key]) delete marked[key]; else marked[key] = true;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(marked));
+      render();
+    };
+    grid.appendChild(btn);
+  }
+  const { current, longest } = computeStreaks();
+  document.getElementById('currentStreak').textContent = current;
+  document.getElementById('curLabel').textContent = `${current} día${current!==1?'s':''}`;
+  document.getElementById('maxLabel').textContent = `${longest} día${longest!==1?'s':''}`;
+}
+
+document.getElementById('prevBtn').onclick = () => {
+  viewMonth--; if(viewMonth<0){ viewMonth=11; viewYear--; } render();
+};
+document.getElementById('nextBtn').onclick = () => {
+  viewMonth++; if(viewMonth>11){ viewMonth=0; viewYear++; } render();
+};
+
+render();
+
+// service worker para funcionamiento offline
+if('serviceWorker' in navigator){
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('service-worker.js').catch(()=>{});
+  });
+}
+
+// hint de instalación
+const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+if(!isStandalone){
+  const isIOS = /iphone|ipad|ipod/.test(navigator.userAgent.toLowerCase());
+  const hint = document.getElementById('installHint');
+  if(isIOS){
+    hint.innerHTML = 'Para instalarla: toca el ícono de compartir <b>⬆️</b> en Safari y elige <b>"Agregar a pantalla de inicio"</b>.';
+    hint.classList.add('show');
+  } else {
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      hint.innerHTML = 'Toca el menú del navegador y elige <b>"Instalar app"</b> o <b>"Agregar a pantalla de inicio"</b>.';
+      hint.classList.add('show');
+      hint._deferred = e;
+    });
+  }
+}
+</script>
+</body>
+</html>
